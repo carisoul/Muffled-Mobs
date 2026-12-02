@@ -1,10 +1,6 @@
-<p align="center">
-  <img src="icon.png" alt="Muffled Mobs icon" width="128">
-</p>
-
 <h1 align="center">Muffled Mobs</h1>
 
-<p align="center"><b>Hear the walls.</b> A client-side Minecraft mod by <b>carisoul</b>.</p>
+<p align="center"><b>Hear the walls.</b> A client-side Minecraft mod</b>.</p>
 
 Muffled Mobs makes mob sounds behave like they're actually coming through stone, wood and dirt. A zombie groaning on the other side of your wall sounds quieter and duller. When you're shut inside your base or deep in a cave, the mobs outside go quiet.
 
