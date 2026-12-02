@@ -1,0 +1,131 @@
+plugins {
+    id 'fabric-loom' version '1.11-SNAPSHOT'
+}
+
+version = project.mod_version
+group = project.maven_group
+base { archivesName = project.archives_base_name }
+
+// Client-only mod: config, TOML migration and block geometry live in `main`, everything that touches the client
+// (sound engine, OpenAL, Minecraft instance) in `client`.
+loom {
+    splitEnvironmentSourceSets()
+}
+
+sourceSets {
+    // Gametests get their own source set so they are never packed into the mod jar.
+    gametest {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
+loom {
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+        "${mod_id}_gametest" { sourceSet sourceSets.gametest }
+    }
+}
+
+repositories {
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar { from('LICENSE') { rename { "${it}_${project.base.archivesName.get()}" } } }
+
+// ---------------------------------------------------------------------------------------------------------------
+// ./gradlew runGametest
+// Runs every @GameTest on a headless Fabric server and exits; the task fails if a test fails. The server is set up
+// like a real one (vanilla server jar, intermediary names, remapped mod jars in mods/) instead of Loom's dev run.
+// The mod itself is client-only ("environment": "client"), so the server skips its jar; the gametest jar carries a
+// copy of the `main` classes (config, TOML migration, sound geometry), which are the parts a server can run.
+// Gametest servers need no EULA. Nothing here touches the modpack.
+// ---------------------------------------------------------------------------------------------------------------
+def gametestJar = tasks.register('gametestJar', Jar) {
+    from sourceSets.gametest.output
+    from(sourceSets.main.output) { exclude 'fabric.mod.json', '*.mixins.json' }
+    archiveClassifier = 'gametest-dev'
+    destinationDirectory = layout.buildDirectory.dir('devlibs')
+}
+def remapGametestJar = tasks.register('remapGametestJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = gametestJar.flatMap { it.archiveFile }
+    archiveClassifier = 'gametest'
+    destinationDirectory = layout.buildDirectory.dir('gametest-jar')
+}
+
+def single = { String notation ->
+    configurations.detachedConfiguration(dependencies.create(notation)).tap { transitive = false }
+}
+def gametestMods = files(
+        single("net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"),
+        // Not part of the released fabric-api jar. This is the module version inside fabric-api 0.116.6.
+        single('net.fabricmc.fabric-api:fabric-gametest-api-v1:2.0.5+6fc22b9919'))
+
+tasks.register('runGametest', JavaExec) {
+    group = 'verification'
+    description = 'Runs the gametests on a headless Fabric server.'
+    dependsOn tasks.named('remapJar'), remapGametestJar
+
+    def runDir = layout.buildDirectory.dir('gametest').get().asFile
+    def serverJar = new File(gradle.gradleUserHomeDir, "caches/fabric-loom/${project.minecraft_version}/minecraft-extracted_server.jar")
+
+    classpath = files(single("net.fabricmc:fabric-loader:${project.loader_version}"),
+            single("net.fabricmc:intermediary:${project.minecraft_version}:v2"),
+            configurations.loaderLibraries, configurations.minecraftLibraries, serverJar)
+    mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotServer'
+    workingDir = runDir
+    args 'nogui'
+    jvmArgs '-Xmx2G'
+    systemProperty 'fabric.gameJarPath', serverJar.absolutePath
+    systemProperty 'log4j.configurationFile', file('src/gametest/log4j2.xml').absolutePath
+    systemProperty 'fabric-api.gametest', ''
+    systemProperty 'fabric-api.gametest.report-file', new File(runDir, 'report.xml').absolutePath
+
+    doFirst {
+        def modsDir = new File(runDir, 'mods')
+        project.delete(modsDir)
+        project.copy {
+            from gametestMods
+            // The real mod jar too: the server must skip it cleanly (client-only) instead of crashing.
+            from tasks.named('remapJar').flatMap { it.archiveFile }
+            from remapGametestJar.flatMap { it.archiveFile }
+            into modsDir
+        }
+        // The gametest also checks that the modpack's real NeoForge config migrates: copy it (read-only) into the
+        // run's config folder and remove the JSON of an earlier run, so every run starts from the TOML.
+        def runConfig = new File(runDir, 'config')
+        runConfig.mkdirs()
+        new File(runConfig, "${mod_id}.json").delete()
+        def toml = file("../../config/${mod_id}-client.toml")
+        if (toml.exists()) {
+            project.copy { from toml; into runConfig }
+        } else {
+            new File(runConfig, "${mod_id}-client.toml").delete()
+        }
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "muffledmobs",
+  "version": "${version}",
+  "name": "Muffled Mobs",
+  "description": "Client-side: mob sounds coming from behind walls are muffled (quieter and duller), and when you're closed in a room or surrounded by rock, mobs on the other side of the walls are silenced.",
+  "authors": ["carisoul"],
+  "license": "Apache-2.0",
+  "icon": "assets/muffledmobs/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.wmat.muffledmobs.MuffledMobsClient"]
+  },
+  "mixins": [
+    {"config": "muffledmobs.mixins.json", "environment": "client"}
+  ],
+  "depends": {
+    "fabricloader": ">=0.17.2",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

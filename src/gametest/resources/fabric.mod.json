@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "muffledmobs_gametest",
+  "version": "1.0.0",
+  "name": "Muffled Mobs gametests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": ["com.wmat.muffledmobs.test.MuffledMobsGameTest"]
+  },
+  "depends": {
+    "fabric-gametest-api-v1": "*"
+  }
+}
